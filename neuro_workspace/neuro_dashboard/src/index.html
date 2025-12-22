@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="styles.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEURO-MAC | Agent Dashboard</title>
+</head>
+
+<body>
+  <div id="app" class="cyber-container">
+    <!-- HEADER -->
+    <header class="cyber-header">
+      <div class="logo">
+        <span class="glitch" data-text="NEURO-MAC">NEURO-MAC</span>
+        <span class="status-badge" id="agent-status">IDLE</span>
+      </div>
+      <nav class="cyber-nav">
+        <button class="nav-link active" data-tab="brain-tab">BRAIN</button>
+        <button class="nav-link" data-tab="sensory-tab">SENSORS</button>
+        <button class="nav-link" data-tab="history-tab">HISTORY</button>
+        <button class="nav-link" data-tab="chat-tab">CHAT</button>
+      </nav>
+      <div class="master-controls">
+        <button id="toggle-btn" class="cyber-button">START AGENT</button>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="cyber-content">
+      <!-- TAB 1: BRAIN SCAN -->
+      <div id="brain-tab" class="tab-pane active">
+        <div class="cyber-grid-split">
+          <section class="cyber-panel" id="brain-monitor">
+            <h3><span class="icon">🧠</span> BRAIN SCAN (H-LMoE)</h3>
+            <div class="panel-content">
+              <div id="expert-grid" class="expert-grid"></div>
+            </div>
+          </section>
+          <section class="cyber-panel" id="brain-stats">
+            <h3><span class="icon">📊</span> TELEMETRY</h3>
+            <div class="panel-content">
+              <div class="stat-row">NOVELTY: <span id="val-surprise">0.50</span></div>
+              <div class="stat-row">BRAIN ENERGY: <span id="val-energy">0.00</span></div>
+              <div class="stat-row">PRED. ERROR: <span id="val-pred-error">0.00</span></div>
+              <div class="stat-row">TICKS: <span id="val-tick-count">0</span></div>
+              <div class="stat-row">MEMORIES: <span id="val-memories">0</span></div>
+              <div class="stat-row">POLICY: <span id="val-policy" class="active-text">Observe</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 2: SENSORY PORT -->
+      <div id="sensory-tab" class="tab-pane">
+        <div class="cyber-grid-split">
+          <section class="cyber-panel">
+            <h3><span class="icon">👁️</span> VISUAL CORTEX</h3>
+            <div class="panel-content center-flex">
+              <div class="retina-preview" id="retina-view">
+                <div class="scanning-line"></div>
+                <!-- CLIP Tags -->
+                <div class="semantic-overlay" id="clip-tags">Waiting for vision...</div>
+              </div>
+            </div>
+          </section>
+          <section class="cyber-panel">
+            <h3><span class="icon">📊</span> LEARNING STATUS</h3>
+            <div class="panel-content">
+              <div class="stat-row">NOVELTY: <span id="sensor-novelty">0.00</span></div>
+              <div class="stat-row">PRED ERROR: <span id="sensor-pred-error">0.00</span></div>
+              <div class="stat-row">LEARNING: <span id="sensor-learning" class="active-text">NO</span></div>
+              <div class="learning-bar">
+                <div id="learning-progress-bar" class="learning-progress"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 3: HISTORY & LOGS -->
+      <div id="history-tab" class="tab-pane">
+        <div class="cyber-grid-split">
+          <section class="cyber-panel">
+            <h3><span class="icon">📈</span> LEARNING PROGRESSION</h3>
+            <div class="panel-content">
+              <div id="precision-chart" class="simple-chart">
+                <!-- Vector path for chart will go here -->
+              </div>
+              <div class="checkpoint-row">
+                <button id="checkpoint-btn" class="cyber-button small">💾 CHECKPOINT</button>
+                <span id="checkpoint-count">Saved: 0</span>
+              </div>
+            </div>
+          </section>
+          <section class="cyber-panel">
+            <h3><span class="icon">🛠️</span> VALIDATION TOOLS</h3>
+            <div class="panel-content demo-grid">
+              <button class="demo-btn" data-demo="vision_demo">VISION</button>
+              <button class="demo-btn" data-demo="hive_demo">HIVE</button>
+              <button class="demo-btn" data-demo="motor_demo">MOTOR</button>
+              <button class="demo-btn" data-demo="voice_demo">VOICE</button>
+              <div class="demo-info">Output directed to terminal.</div>
+            </div>
+          </section>
+          <section class="cyber-panel">
+            <h3><span class="icon">⚡</span> ACTION LOG</h3>
+            <div class="panel-content scroll-y" id="log-container">
+              <div class="log-entry">System ready.</div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- TAB 4: CHAT -->
+      <div id="chat-tab" class="tab-pane">
+        <div class="cyber-grid-chat">
+          <section class="cyber-panel chat-panel">
+            <h3><span class="icon">💬</span> NEURAL INTERFACE</h3>
+            <div class="panel-content chat-container">
+              <div id="chat-messages" class="chat-messages">
+                <!-- Messages will be inserted here -->
+              </div>
+              <div class="chat-input-row">
+                <input type="text" id="chat-input" class="chat-input" placeholder="Talk to NEURO-MAC..." />
+                <button id="chat-send" class="cyber-button">SEND</button>
+              </div>
+            </div>
+          </section>
+          <section class="cyber-panel">
+            <h3><span class="icon">🧠</span> AGENT STATUS</h3>
+            <div class="panel-content">
+              <div class="stat-row">STATE: <span id="chat-agent-state">IDLE</span></div>
+              <div class="stat-row">TEACHER (LLM): <span id="teacher-status">CHECKING...</span></div>
+              <div class="stat-row">TEACHER CALLS: <span id="teacher-calls">0</span></div>
+              <div class="stat-row">MEMORIES: <span id="persisted-count">0</span></div>
+              <div class="stat-row">SESSION: <span id="session-time">00:00:00</span></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/main.js"></script>
+</body>
+
+</html>

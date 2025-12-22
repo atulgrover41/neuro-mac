@@ -1,0 +1,17 @@
+[workspace]
+members = [
+    "neuro_core",
+    "neuro_sensors",
+    "neuro_motor",
+    "neuro_cli",
+    "neuro_voice",
+    "neuro_dashboard/src-tauri"
+]
+resolver = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = 3
+panic = "abort"

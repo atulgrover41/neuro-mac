@@ -1,0 +1,31 @@
+[package]
+name = "neuro_core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+candle-core = { version = "0.8.2", features = ["metal"] }
+candle-nn = "0.8.2"
+candle-transformers = "0.8.2"
+anyhow = "1.0"
+thiserror = "1.0"
+rand = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+nalgebra = "0.32"
+safetensors = "0.7.0"
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
+ureq = { version = "2.9", features = ["json"] }
+# Note: LanceDB removed due to C compilation issues on macOS sandbox
+# Using JSON-based memory store instead (see memory.rs)
+
+[dev-dependencies]
+proptest = "1.4"
+criterion = "0.5"
+
+[[bench]]
+name = "reservoir_bench"
+harness = false

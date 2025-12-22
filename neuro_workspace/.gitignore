@@ -1,0 +1,35 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Node.js / NPM
+node_modules/
+.npm
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Tauri
+/neuro_dashboard/src-tauri/target/
+/neuro_dashboard/src-tauri/gen/
+
+# NEURO-MAC Data & Checkpoints
+.neuro/
+.gemini/neuro_storage/
+memory.json
+brain.safetensors
+brain.json
+
+# Environment & IDE
+.env
+.env.local
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary / Logs
+*.log
+/tmp/

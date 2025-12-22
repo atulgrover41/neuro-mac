@@ -1,0 +1,17 @@
+[package]
+name = "neuro_cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+neuro_core = { path = "../neuro_core" }
+neuro_sensors = { path = "../neuro_sensors" }
+neuro_motor = { version = "0.1.0", path = "../neuro_motor" }
+candle-core = { version = "0.8.2", features = ["metal"] }
+tokio = { version = "1.0", features = ["full"] }
+anyhow = "1.0"
+clap = { version = "4.0", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+image = "0.25.9"
+neuro_voice = { version = "0.1.0", path = "../neuro_voice" }
