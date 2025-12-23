@@ -5,7 +5,9 @@
   "identifier": "com.neuromac.dashboard",
   "build": {
     "frontendDist": "../frontend/dist",
-    "devUrl": "http://localhost:5173"
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run --prefix frontend dev",
+    "beforeBuildCommand": "npm run --prefix frontend build"
   },
   "app": {
     "withGlobalTauri": true,

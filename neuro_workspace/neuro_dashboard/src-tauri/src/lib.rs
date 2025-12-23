@@ -17,12 +17,32 @@ use neuro_core::{
     Teacher, TeacherConfig, TeacherLog,
     NeuroMacConfig,
 };
-use neuro_sensors::vision::ScreenRetina;
+use neuro_sensors::vision::{ScreenRetina, analyze_screen_semantics};
 use neuro_sensors::proprioception::Proprioception;
+use neuro_sensors::AudioCortex;
 use neuro_motor::VirtualMotor;
 use neuro_voice::VocalSynth;
 use std::time::{Duration, Instant};
 use candle_core::{Tensor, Device, DType};
+
+// ============================================================================
+// Command Types for Thread Communication
+// ============================================================================
+
+#[derive(Debug, Clone)]
+pub enum MotorCommand {
+    Type(String),
+    Click,
+    MoveTo { x: i32, y: i32 },
+    OpenApp(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum VoiceCommand {
+    Speak(String),
+    Beep,
+    ErrorTone,
+}
 
 // ============================================================================
 // Data Structures
@@ -70,6 +90,15 @@ pub struct TelemetryData {
     pub is_learning: bool,
     pub teacher_available: bool,
     pub teacher_calls: usize,
+    // Audio telemetry
+    pub audio_energy: f32,
+    pub audio_is_active: bool,
+    pub audio_features: Vec<f32>,
+    // Motor telemetry  
+    pub motor_actions: Vec<String>,
+    pub mouse_position: (f64, f64),
+    pub mouse_delta: (f64, f64),
+    pub last_key: String,
 }
 
 impl Default for TelemetryData {
@@ -100,6 +129,15 @@ impl Default for TelemetryData {
             is_learning: false,
             teacher_available: false,
             teacher_calls: 0,
+            // Audio defaults
+            audio_energy: 0.0,
+            audio_is_active: false,
+            audio_features: vec![0.0; 32], // 32-dim feature preview
+            // Motor defaults
+            motor_actions: vec![],
+            mouse_position: (0.5, 0.5),
+            mouse_delta: (0.0, 0.0),
+            last_key: String::new(),
         }
     }
 }
@@ -113,6 +151,13 @@ pub struct AgentState {
     pub policy_manager: Arc<PolicyManager>,
     pub pending_commands: Arc<Mutex<Vec<String>>>,
     pub teacher: Arc<Mutex<Teacher>>,
+    pub autonomous_mode: Arc<Mutex<bool>>,
+    pub voice_threshold: Arc<Mutex<f32>>,
+    pub last_voice_activity: Arc<Mutex<Instant>>,
+    // Use channels instead of direct state for non-Send types
+    pub motor_tx: Arc<Mutex<Option<std::sync::mpsc::Sender<MotorCommand>>>>,
+    pub voice_tx: Arc<Mutex<Option<std::sync::mpsc::Sender<VoiceCommand>>>>,
+    pub audio_features: Arc<Mutex<Vec<f32>>>, // Latest audio features
 }
 
 // ============================================================================
@@ -161,6 +206,109 @@ fn checkpoint(state: State<'_, AgentState>) -> String {
 }
 
 /// Get dual response: both Student (Liquid Core) and Teacher (LLM) responses
+#[tauri::command]
+fn start_autonomous_mode(state: State<'_, AgentState>) -> String {
+    let mut autonomous = state.autonomous_mode.lock().unwrap();
+    *autonomous = true;
+    
+    println!("[NEURO] 🎤 Autonomous mode STARTED - listening for voice");
+    "Autonomous mode activated - I'm listening!".to_string()
+}
+
+#[tauri::command]
+fn stop_autonomous_mode(state: State<'_, AgentState>) -> String {
+    let mut autonomous = state.autonomous_mode.lock().unwrap();
+    *autonomous = false;
+    
+    println!("[NEURO] 🔇 Autonomous mode STOPPED");
+    "Autonomous mode deactivated".to_string()
+}
+
+#[tauri::command]
+fn set_voice_threshold(state: State<'_, AgentState>, threshold: f32) -> String {
+    let mut voice_threshold = state.voice_threshold.lock().unwrap();
+    *voice_threshold = threshold;
+    format!("Voice threshold set to {:.2}", threshold)
+}
+
+/// Check for voice activity and respond autonomously
+#[tauri::command]
+fn check_voice_activity(state: State<'_, AgentState>) -> Option<String> {
+    let autonomous = *state.autonomous_mode.lock().unwrap();
+    if !autonomous {
+        return None;
+    }
+    
+    let audio_features = state.audio_features.lock().unwrap().clone();
+    if audio_features.is_empty() {
+        return None;
+    }
+    
+    let threshold = *state.voice_threshold.lock().unwrap();
+    
+    // Simple voice activity detection based on energy
+    let energy = audio_features.iter().map(|x| x * x).sum::<f32>() / audio_features.len() as f32;
+    
+    if energy > threshold {
+        let mut last_activity = state.last_voice_activity.lock().unwrap();
+        let now = Instant::now();
+        
+        // Only respond if it's been quiet for a while (avoid interrupting)
+        if now.duration_since(*last_activity) > Duration::from_secs(2) {
+            *last_activity = now;
+            
+            // Generate autonomous response
+            let teacher = state.teacher.lock().unwrap();
+            let response = teacher.generate_autonomous_response(&audio_features);
+            
+            // Send voice command
+            if let Some(ref voice_tx) = *state.voice_tx.lock().unwrap() {
+                let _ = voice_tx.send(VoiceCommand::Speak(response.clone()));
+            }
+            
+            println!("[AUTONOMOUS] 🗣️ Voice detected, responding: {}", response);
+            return Some(response);
+        }
+    }
+    
+    None
+}
+
+#[tauri::command]
+fn execute_motor_action(state: State<'_, AgentState>, action: String) -> String {
+    if let Some(ref motor_tx) = *state.motor_tx.lock().unwrap() {
+        let command = if action.starts_with("TYPE ") {
+            let text = action.strip_prefix("TYPE ").unwrap_or("").trim_matches('"');
+            MotorCommand::Type(text.to_string())
+        } else if action == "CLICK" {
+            MotorCommand::Click
+        } else if action.starts_with("MOVE ") {
+            let coords: Vec<&str> = action.strip_prefix("MOVE ").unwrap_or("").split_whitespace().collect();
+            if coords.len() >= 2 {
+                if let (Ok(x), Ok(y)) = (coords[0].parse::<i32>(), coords[1].parse::<i32>()) {
+                    MotorCommand::MoveTo { x, y }
+                } else {
+                    return "Invalid coordinates".to_string();
+                }
+            } else {
+                return "Invalid move command".to_string();
+            }
+        } else if action.starts_with("OPEN ") {
+            let app = action.strip_prefix("OPEN ").unwrap_or("").trim_matches('"');
+            MotorCommand::OpenApp(app.to_string())
+        } else {
+            return format!("Unknown action: {}", action);
+        };
+        
+        match motor_tx.send(command) {
+            Ok(_) => format!("Executed: {}", action),
+            Err(_) => "Motor system not available".to_string(),
+        }
+    } else {
+        "Motor system not initialized".to_string()
+    }
+}
+
 #[tauri::command]
 fn get_dual_response(state: State<'_, AgentState>, message: String) -> DualResponse {
     println!("[NEURO] 💬 User message (dual mode): {}", message);
@@ -380,6 +528,7 @@ fn spawn_agent_loop(
     data_bridge: Arc<Mutex<TelemetryData>>,
     policy_manager: Arc<PolicyManager>,
     pending_commands: Arc<Mutex<Vec<String>>>,
+    audio_features_shared: Arc<Mutex<Vec<f32>>>,
 ) {
     std::thread::spawn(move || {
         println!("[SOLDIER] 🧠 Thread Started - Initializing...");
@@ -472,9 +621,12 @@ fn spawn_agent_loop(
                 let motor_state = proprioception.sample();
                 let motor_features = motor_state.to_features(); // 32-dim vector
                 
-                let (frame_base64, semantic_input) = if let Some(ref retina) = retina {
+                let (frame_base64, semantic_input, semantic_tags) = if let Some(ref retina) = retina {
                     match retina.capture() {
                         Ok(img) => {
+                            // Semantic analysis of the screen
+                            let semantic_tags = analyze_screen_semantics(&img);
+                            
                             // Create visual preview for dashboard
                             let mut buffer = Cursor::new(Vec::new());
                             let preview = img.thumbnail(640, 360);
@@ -485,8 +637,6 @@ fn spawn_agent_loop(
                             };
                             
                             // Create semantic embedding from image
-                            // In real implementation: CLIP encoding
-                            // For now: simple statistical features
                             let pixels: Vec<f32> = img.thumbnail(16, 16)
                                 .to_rgb8()
                                 .pixels()
@@ -494,8 +644,6 @@ fn spawn_agent_loop(
                                 .collect();
                             
                             // Combine visual features with motor features
-                            // First 96 dims: visual (16x16 downsampled = 768 -> take first 96)
-                            // Last 32 dims: motor proprioception
                             let mut input_vec = vec![0.0f32; config.input_dim];
                             let visual_dims = config.input_dim.saturating_sub(32);
                             
@@ -514,7 +662,7 @@ fn spawn_agent_loop(
                             let input = Tensor::from_vec(input_vec, (config.input_dim, 1), &device)
                                 .unwrap_or_else(|_| Tensor::zeros(&[config.input_dim, 1], DType::F32, &device).unwrap());
                             
-                            (b64, input)
+                            (b64, input, semantic_tags)
                         }
                         Err(_) => {
                             // Vision failed - use motor features only
@@ -526,7 +674,7 @@ fn spawn_agent_loop(
                             }
                             let input = Tensor::from_vec(input_vec, (config.input_dim, 1), &device)
                                 .unwrap_or_else(|_| Tensor::zeros(&[config.input_dim, 1], DType::F32, &device).unwrap());
-                            (None, input)
+                            (None, input, vec!["vision_failed".to_string()])
                         }
                     }
                 } else {
@@ -539,7 +687,7 @@ fn spawn_agent_loop(
                     }
                     let input = Tensor::from_vec(input_vec, (config.input_dim, 1), &device)
                         .unwrap_or_else(|_| Tensor::zeros(&[config.input_dim, 1], DType::F32, &device).unwrap());
-                    (None, input)
+                    (None, input, vec!["no_vision".to_string()])
                 };
                 
                 // ============================================================
@@ -612,8 +760,10 @@ fn spawn_agent_loop(
                     data.persisted_experts = telem.persisted_experts;
                     data.latest_frame = frame_base64;
                     
+                    // Update semantic tags
+                    data.latest_tags = semantic_tags;
+                    
                     // Precision history (learning curve)
-                    // Lower prediction error = better learning = higher precision
                     if data.precision.len() > 100 {
                         data.precision.remove(0);
                     }
@@ -625,12 +775,29 @@ fn spawn_agent_loop(
                         data.action_history.remove(0);
                     }
                     
-                    // Tags from context
-                    data.latest_tags = vec![
-                        format!("Tick: {}", telem.tick_count),
-                        format!("Surprise: {:.2}", telem.current_surprise),
-                        format!("Policy: {}", telem.active_policy),
-                    ];
+                    // Update motor state from proprioception
+                    data.mouse_position = (motor_state.mouse_x, motor_state.mouse_y);
+                    data.mouse_delta = (motor_state.delta_x, motor_state.delta_y);
+                    data.last_key = if motor_state.last_key > 0 {
+                        format!("{}", motor_state.last_key as char)
+                    } else {
+                        String::new()
+                    };
+                    
+                    // Update audio features
+                    let audio_feats = audio_features_shared.lock().unwrap();
+                    if !audio_feats.is_empty() {
+                        // Calculate audio energy
+                        let energy: f32 = audio_feats.iter().map(|x| x * x).sum::<f32>() / audio_feats.len() as f32;
+                        data.audio_energy = energy;
+                        data.audio_is_active = energy > 0.1; // Threshold for voice activity
+                        
+                        // Downsample to 32 features for display
+                        let step = audio_feats.len().max(1) / 32;
+                        data.audio_features = (0..32)
+                            .map(|i| audio_feats.get(i * step).copied().unwrap_or(0.0))
+                            .collect();
+                    }
                 }
             }
             
@@ -805,6 +972,12 @@ fn execute_policy_step(
 fn log_action(data_bridge: &Arc<Mutex<TelemetryData>>, action: &str) {
     let mut data = data_bridge.lock().unwrap();
     data.action_history.push(format!("⚡ {}", action));
+    
+    // Also add to motor_actions for the Sensors tab
+    if data.motor_actions.len() > 50 {
+        data.motor_actions.remove(0);
+    }
+    data.motor_actions.push(action.to_string());
 }
 
 // ============================================================================
@@ -845,15 +1018,112 @@ pub fn run() {
         }
     }
     
+    // Initialize channels for thread communication
+    let (motor_tx, motor_rx) = std::sync::mpsc::channel::<MotorCommand>();
+    let (voice_tx, voice_rx) = std::sync::mpsc::channel::<VoiceCommand>();
+    let (audio_tx, audio_rx) = std::sync::mpsc::channel::<Vec<f32>>();
+    
+    // Spawn motor thread
+    let motor_tx_clone = motor_tx.clone();
+    std::thread::spawn(move || {
+        let mut motor = VirtualMotor::new();
+        println!("[MOTOR] 🎮 Motor thread started");
+        
+        while let Ok(command) = motor_rx.recv() {
+            match command {
+                MotorCommand::Type(text) => {
+                    motor.type_text(&text);
+                    println!("[MOTOR] ⌨️ Typed: {}", text);
+                }
+                MotorCommand::Click => {
+                    motor.click();
+                    println!("[MOTOR] 🖱️ Clicked");
+                }
+                MotorCommand::MoveTo { x, y } => {
+                    motor.move_to(x, y);
+                    println!("[MOTOR] 📍 Moved to ({}, {})", x, y);
+                }
+                MotorCommand::OpenApp(app) => {
+                    let _ = std::process::Command::new("open")
+                        .arg("-a")
+                        .arg(&app)
+                        .spawn();
+                    println!("[MOTOR] 🚀 Opened: {}", app);
+                }
+            }
+        }
+    });
+    
+    // Spawn voice thread
+    std::thread::spawn(move || {
+        let voice = VocalSynth::new().unwrap_or_else(|_| {
+            println!("[VOICE] ⚠️ Failed to initialize voice synthesis");
+            VocalSynth::new().unwrap()
+        });
+        println!("[VOICE] 🗣️ Voice thread started");
+        
+        while let Ok(command) = voice_rx.recv() {
+            match command {
+                VoiceCommand::Speak(text) => {
+                    let _ = voice.speak(&text);
+                    println!("[VOICE] 💬 Spoke: {}", text);
+                }
+                VoiceCommand::Beep => {
+                    let _ = voice.beep();
+                }
+                VoiceCommand::ErrorTone => {
+                    let _ = voice.error_tone();
+                }
+            }
+        }
+    });
+    
+    // Spawn audio thread
+    let audio_features_shared = Arc::new(Mutex::new(Vec::new()));
+    let audio_features_clone = audio_features_shared.clone();
+    std::thread::spawn(move || {
+        let mut audio_cortex = match AudioCortex::new(Default::default()) {
+            Ok(ac) => ac,
+            Err(e) => {
+                println!("[AUDIO] ❌ Failed to initialize audio: {:?}", e);
+                return;
+            }
+        };
+        
+        if let Err(e) = audio_cortex.start() {
+            println!("[AUDIO] ❌ Failed to start audio capture: {:?}", e);
+            return;
+        }
+        
+        println!("[AUDIO] 🎤 Audio thread started");
+        
+        loop {
+            std::thread::sleep(Duration::from_millis(100)); // 10Hz update rate
+            let features = audio_cortex.get_features();
+            
+            // Update shared audio features
+            {
+                let mut shared_features = audio_features_clone.lock().unwrap();
+                *shared_features = features;
+            }
+        }
+    });
+    
     let state = AgentState {
         data: data_bridge.clone(),
         policy_manager: policy_manager.clone(),
         pending_commands: pending_commands.clone(),
         teacher: Arc::new(Mutex::new(teacher)),
+        autonomous_mode: Arc::new(Mutex::new(false)),
+        voice_threshold: Arc::new(Mutex::new(0.1)),
+        last_voice_activity: Arc::new(Mutex::new(Instant::now())),
+        motor_tx: Arc::new(Mutex::new(Some(motor_tx))),
+        voice_tx: Arc::new(Mutex::new(Some(voice_tx))),
+        audio_features: audio_features_shared.clone(),
     };
 
     // Spawn the Soldier loop
-    spawn_agent_loop(data_bridge.clone(), policy_manager.clone(), pending_commands.clone());
+    spawn_agent_loop(data_bridge.clone(), policy_manager.clone(), pending_commands.clone(), audio_features_shared);
 
     tauri::Builder::default()
         .manage(state)
@@ -868,7 +1138,12 @@ pub fn run() {
             get_dual_response,
             run_cargo_tests,
             export_brain,
-            get_training_log
+            get_training_log,
+            start_autonomous_mode,
+            stop_autonomous_mode,
+            set_voice_threshold,
+            check_voice_activity,
+            execute_motor_action
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -43,3 +43,23 @@ export async function getTrainingLog(): Promise<TeacherLog[]> {
   return await invoke('get_training_log');
 }
 
+export async function startAutonomousMode(): Promise<string> {
+  return await invoke('start_autonomous_mode');
+}
+
+export async function stopAutonomousMode(): Promise<string> {
+  return await invoke('stop_autonomous_mode');
+}
+
+export async function setVoiceThreshold(threshold: number): Promise<string> {
+  return await invoke('set_voice_threshold', { threshold });
+}
+
+export async function checkVoiceActivity(): Promise<string | null> {
+  return await invoke('check_voice_activity');
+}
+
+export async function executeMotorAction(action: string): Promise<string> {
+  return await invoke('execute_motor_action', { action });
+}
+

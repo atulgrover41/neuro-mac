@@ -22,6 +22,15 @@ const defaultTelemetry: TelemetryData = {
   is_learning: false,
   teacher_available: false,
   teacher_calls: 0,
+  // Audio
+  audio_energy: 0,
+  audio_is_active: false,
+  audio_features: [],
+  // Motor
+  motor_actions: [],
+  mouse_position: [0.5, 0.5],
+  mouse_delta: [0, 0],
+  last_key: '',
 };
 
 export function useTelemetry(pollInterval = 200) {

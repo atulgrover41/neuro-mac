@@ -36,6 +36,15 @@ export interface TelemetryData {
   is_learning: boolean;
   teacher_available: boolean;
   teacher_calls: number;
+  // Audio telemetry
+  audio_energy: number;
+  audio_is_active: boolean;
+  audio_features: number[];
+  // Motor telemetry
+  motor_actions: string[];
+  mouse_position: [number, number];
+  mouse_delta: [number, number];
+  last_key: string;
 }
 
 export interface TeacherLog {
