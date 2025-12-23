@@ -2,14 +2,17 @@ const { invoke } = window.__TAURI__.core;
 
 let isRunning = false;
 let currentTab = "brain-tab";
-
+let dualResponseMode = true; // Show both Student and Teacher responses
 let sessionStart = Date.now();
+let confidenceHistory = []; // Track student confidence over time
+let lastStudentConfidence = 0;
 
 async function init() {
   setupTabs();
   setupExpertGrid();
   setupChat();
   setupCheckpoint();
+  setupLabTab();
 
   const toggleBtn = document.getElementById("toggle-btn");
   const agentStatus = document.getElementById("agent-status");
@@ -55,12 +58,95 @@ function setupCheckpoint() {
 function setupChat() {
   const chatInput = document.getElementById("chat-input");
   const chatSend = document.getElementById("chat-send");
+  const dualToggle = document.getElementById("dual-response-toggle");
 
   if (chatSend && chatInput) {
     chatSend.addEventListener("click", () => sendMessage());
     chatInput.addEventListener("keypress", (e) => {
       if (e.key === "Enter") sendMessage();
     });
+  }
+
+  if (dualToggle) {
+    dualToggle.addEventListener("change", (e) => {
+      dualResponseMode = e.target.checked;
+      addLog(`Dual response mode: ${dualResponseMode ? "ON" : "OFF"}`);
+    });
+  }
+}
+
+function setupLabTab() {
+  // Run Tests button
+  const runTestsBtn = document.getElementById("run-tests-btn");
+  if (runTestsBtn) {
+    runTestsBtn.addEventListener("click", async () => {
+      const resultsEl = document.getElementById("test-results");
+      resultsEl.innerHTML = '<div class="test-running">Running tests...</div>';
+      try {
+        const result = await invoke("run_cargo_tests");
+        resultsEl.innerHTML = `<pre class="test-output">${escapeHtml(result)}</pre>`;
+      } catch (e) {
+        resultsEl.innerHTML = `<pre class="test-error">Error: ${e}</pre>`;
+      }
+    });
+  }
+
+  // Export Brain button
+  const exportBtn = document.getElementById("export-brain-btn");
+  if (exportBtn) {
+    exportBtn.addEventListener("click", async () => {
+      const statusEl = document.getElementById("export-status");
+      statusEl.innerText = "Exporting...";
+      try {
+        const result = await invoke("export_brain");
+        statusEl.innerText = result;
+        addLog("Brain exported successfully!");
+      } catch (e) {
+        statusEl.innerText = `Error: ${e}`;
+      }
+    });
+  }
+
+  // Import Brain button
+  const importBtn = document.getElementById("import-brain-btn");
+  if (importBtn) {
+    importBtn.addEventListener("click", async () => {
+      const statusEl = document.getElementById("export-status");
+      statusEl.innerText = "Import feature coming soon...";
+    });
+  }
+  
+  // Periodic training log refresh when on lab tab
+  setInterval(async () => {
+    if (currentTab === "lab-tab") {
+      await loadTrainingLog();
+    }
+  }, 5000);
+}
+
+async function loadTrainingLog() {
+  try {
+    const logs = await invoke("get_training_log");
+    const container = document.getElementById("training-log-container");
+    if (!container || !logs || logs.length === 0) {
+      if (container) {
+        container.innerHTML = '<div class="log-placeholder">No training logs yet...</div>';
+      }
+      return;
+    }
+    
+    // Show most recent logs first (max 20)
+    const recentLogs = logs.slice(-20).reverse();
+    container.innerHTML = recentLogs.map(log => `
+      <div class="training-log-entry">
+        <div class="log-time">${log.timestamp}</div>
+        <div class="log-input">User: ${escapeHtml(log.user_input.substring(0, 50))}${log.user_input.length > 50 ? '...' : ''}</div>
+        <div class="log-response">Response: ${escapeHtml(log.teacher_response.substring(0, 80))}${log.teacher_response.length > 80 ? '...' : ''}</div>
+        <div class="log-confidence">Confidence: ${Math.round(log.student_confidence * 100)}%</div>
+      </div>
+    `).join('');
+  } catch (e) {
+    console.log("Could not load training log", e);
   }
 }
 
@@ -74,29 +160,124 @@ async function sendMessage() {
   // Add user message to UI immediately
   addChatMessage("user", message);
 
-  // Send to backend and get response
-  const response = await invoke("send_message", { message });
-
-  // Add assistant response
-  addChatMessage("assistant", response);
+  // Send to backend and get dual response
+  try {
+    const dualResponse = await invoke("send_message", { message });
+    
+    // Update student confidence
+    lastStudentConfidence = dualResponse.student_confidence || 0;
+    updateConfidenceMeter(lastStudentConfidence);
+    
+    // Track confidence history
+    confidenceHistory.push(lastStudentConfidence);
+    if (confidenceHistory.length > 100) confidenceHistory.shift();
+    
+    if (dualResponseMode && dualResponse.used_teacher) {
+      // Show both responses side-by-side
+      addDualChatMessage(dualResponse);
+    } else {
+      // Show single response (prefer teacher if available)
+      const content = dualResponse.used_teacher ? 
+        dualResponse.teacher_response : 
+        dualResponse.student_response;
+      const source = dualResponse.used_teacher ? "teacher" : "student";
+      addChatMessage("assistant", content, source, dualResponse.student_confidence);
+    }
+  } catch (e) {
+    console.error("Send message failed:", e);
+    addChatMessage("assistant", `Error: ${e}`, "error");
+  }
 }
 
-function addChatMessage(role, content) {
+function addChatMessage(role, content, source = null, confidence = null) {
   const container = document.getElementById("chat-messages");
   if (!container) return;
 
   const msgDiv = document.createElement("div");
   msgDiv.className = `chat-message ${role}`;
+  if (source) msgDiv.classList.add(`source-${source}`);
 
   const time = new Date().toLocaleTimeString();
+  const roleLabel = role === "user" ? "YOU" : "NEURO";
+  const sourceBadge = source ? `<span class="source-badge ${source}">${source.toUpperCase()}</span>` : "";
+  const confBadge = confidence !== null ? `<span class="conf-badge">${Math.round(confidence * 100)}%</span>` : "";
+  
   msgDiv.innerHTML = `
-    <span class="chat-role">${role === "user" ? "YOU" : "NEURO"}</span>
-    <span class="chat-time">${time}</span>
-    <div class="chat-content">${content}</div>
+    <div class="chat-header">
+      <span class="chat-role">${roleLabel}</span>
+      ${sourceBadge}
+      ${confBadge}
+      <span class="chat-time">${time}</span>
+    </div>
+    <div class="chat-content">${escapeHtml(content)}</div>
   `;
 
   container.appendChild(msgDiv);
   container.scrollTop = container.scrollHeight;
+}
+
+function addDualChatMessage(dualResponse) {
+  const container = document.getElementById("chat-messages");
+  if (!container) return;
+
+  const msgDiv = document.createElement("div");
+  msgDiv.className = "chat-message assistant dual-response";
+
+  const time = new Date().toLocaleTimeString();
+  const confPercent = Math.round(dualResponse.student_confidence * 100);
+  
+  msgDiv.innerHTML = `
+    <div class="chat-header">
+      <span class="chat-role">NEURO</span>
+      <span class="source-badge dual">DUAL VIEW</span>
+      <span class="chat-time">${time}</span>
+    </div>
+    <div class="dual-response-container">
+      <div class="response-panel student-panel">
+        <div class="panel-header">
+          <span class="panel-label">STUDENT (Liquid Core)</span>
+          <span class="conf-badge">${confPercent}%</span>
+        </div>
+        <div class="panel-content">${escapeHtml(dualResponse.student_response)}</div>
+      </div>
+      <div class="response-panel teacher-panel">
+        <div class="panel-header">
+          <span class="panel-label">TEACHER (LLM)</span>
+          <span class="source-indicator">${dualResponse.used_teacher ? "ACTIVE" : "FALLBACK"}</span>
+        </div>
+        <div class="panel-content">${escapeHtml(dualResponse.teacher_response)}</div>
+      </div>
+    </div>
+    <div class="confidence-bar-mini">
+      <div class="conf-fill" style="width: ${confPercent}%"></div>
+    </div>
+  `;
+
+  container.appendChild(msgDiv);
+  container.scrollTop = container.scrollHeight;
+}
+
+function updateConfidenceMeter(confidence) {
+  const studentMeter = document.getElementById("student-meter");
+  const teacherMeter = document.getElementById("teacher-meter");
+  const confEl = document.getElementById("student-confidence");
+  
+  if (studentMeter) {
+    studentMeter.style.width = `${confidence * 100}%`;
+  }
+  if (teacherMeter) {
+    teacherMeter.style.width = `${(1 - confidence) * 100}%`;
+  }
+  if (confEl) {
+    confEl.innerText = `${Math.round(confidence * 100)}%`;
+    confEl.style.color = confidence > 0.6 ? "#00f2ff" : confidence > 0.3 ? "#ffff00" : "#ff6b6b";
+  }
+}
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
 }
 
 async function loadChatHistory() {
@@ -106,7 +287,7 @@ async function loadChatHistory() {
     if (container && history) {
       container.innerHTML = "";
       history.forEach(msg => {
-        addChatMessage(msg.role, msg.content);
+        addChatMessage(msg.role, msg.content, msg.source || null, msg.student_confidence || null);
       });
     }
   } catch (e) {
@@ -245,7 +426,7 @@ async function updateTelemetry() {
     // 3. History Tab Updates - Learning curve (lower error = better)
     // Convert to "learning progress" where higher = better
     const learningProgress = data.precision.map(p => Math.max(0, Math.min(1, p)));
-    drawPrecisionChart(learningProgress);
+    drawPrecisionChart(learningProgress, "precision-chart");
 
     // Update checkpoint count
     const checkpointCount = document.getElementById("checkpoint-count");
@@ -261,7 +442,7 @@ async function updateTelemetry() {
 
     const teacherStatus = document.getElementById("teacher-status");
     if (teacherStatus) {
-      teacherStatus.innerText = data.teacher_available ? "ONLINE ✓" : "OFFLINE";
+      teacherStatus.innerText = data.teacher_available ? "ONLINE" : "OFFLINE";
       teacherStatus.style.color = data.teacher_available ? "#6bff6b" : "#ff6b6b";
     }
     
@@ -276,6 +457,9 @@ async function updateTelemetry() {
       chatAgentState.style.color = data.is_learning ? "#ff00ff" : "#00f2ff";
     }
 
+    // 5. Lab Tab Updates
+    updateLabTab(data);
+
     // Add action log entries
     if (data.action_history && data.action_history.length > 0) {
       const lastAction = data.action_history[data.action_history.length - 1];
@@ -289,7 +473,7 @@ async function updateTelemetry() {
       }
     }
 
-    // 5. PERIODIC CHAT REFRESH
+    // 6. PERIODIC CHAT REFRESH
     // If on chat tab, or every 5 seconds, sync the chat state
     if (currentTab === "chat-tab" || Math.random() < 0.05) {
       await loadChatHistory();
@@ -300,9 +484,46 @@ async function updateTelemetry() {
   }
 }
 
-function drawPrecisionChart(points) {
-  const chart = document.getElementById("precision-chart");
-  if (!points || points.length < 2) return;
+function updateLabTab(data) {
+  // Update Lab tab metrics
+  const labStudentConf = document.getElementById("lab-student-conf");
+  if (labStudentConf && confidenceHistory.length > 0) {
+    const avgConf = confidenceHistory.reduce((a, b) => a + b, 0) / confidenceHistory.length;
+    labStudentConf.innerText = `${Math.round(avgConf * 100)}%`;
+  }
+
+  const labTeacherCalls = document.getElementById("lab-teacher-calls");
+  if (labTeacherCalls) {
+    labTeacherCalls.innerText = data.teacher_calls || 0;
+  }
+
+  const labAutonomousRate = document.getElementById("lab-autonomous-rate");
+  if (labAutonomousRate && confidenceHistory.length > 0) {
+    // Autonomous = when student confidence > 0.6
+    const autonomous = confidenceHistory.filter(c => c > 0.6).length;
+    const rate = (autonomous / confidenceHistory.length) * 100;
+    labAutonomousRate.innerText = `${Math.round(rate)}%`;
+  }
+
+  const labPersisted = document.getElementById("lab-persisted");
+  if (labPersisted) {
+    labPersisted.innerText = data.persisted_experts || 0;
+  }
+
+  const labMemories = document.getElementById("lab-memories");
+  if (labMemories) {
+    labMemories.innerText = data.memories_stored || 0;
+  }
+
+  // Draw confidence chart
+  if (confidenceHistory.length > 1) {
+    drawPrecisionChart(confidenceHistory, "confidence-chart");
+  }
+}
+
+function drawPrecisionChart(points, chartId) {
+  const chart = document.getElementById(chartId);
+  if (!chart || !points || points.length < 2) return;
 
   const width = chart.clientWidth;
   const height = chart.clientHeight;
@@ -320,6 +541,7 @@ function drawPrecisionChart(points) {
 
 function addLog(msg) {
   const container = document.getElementById("log-container");
+  if (!container) return;
   const entry = document.createElement("div");
   entry.className = "log-entry";
   entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;

@@ -354,6 +354,50 @@ impl Teacher {
     pub fn training_count(&self) -> usize {
         self.training_log.lock().unwrap().len()
     }
+    
+    /// Get Student-only response (Liquid Core pattern-based inference)
+    /// This exposes student_inference publicly for dual-response display
+    pub fn get_student_response(&self, input: &str) -> String {
+        let confidence = self.estimate_student_confidence(input);
+        self.student_inference(input, confidence)
+    }
+    
+    /// Estimate Student confidence based on input pattern matching
+    /// Returns 0.0-1.0 where higher = more confident the Student can handle this
+    pub fn estimate_student_confidence(&self, input: &str) -> f32 {
+        let input_lower = input.to_lowercase();
+        
+        // High confidence patterns (Student knows these well)
+        let high_conf_patterns = [
+            "type ", "say ", "speak ", "open ", "click", 
+            "hello", "hi", "hey", "help", "status"
+        ];
+        
+        // Check if input matches known patterns
+        for pattern in high_conf_patterns {
+            if input_lower.contains(pattern) {
+                return 0.8; // High confidence for known commands
+            }
+        }
+        
+        // Medium confidence for short, simple inputs
+        if input.len() < 15 {
+            return 0.5;
+        }
+        
+        // Low confidence for complex queries
+        if input.contains('?') || input.len() > 50 {
+            return 0.2;
+        }
+        
+        // Default medium-low confidence
+        0.35
+    }
+    
+    /// Get the training log for display in the UI
+    pub fn get_training_log(&self) -> Vec<TeacherLog> {
+        self.training_log.lock().unwrap().clone()
+    }
 }
 
 #[cfg(test)]

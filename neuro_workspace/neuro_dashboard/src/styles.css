@@ -483,3 +483,337 @@ body {
   transition: width 0.3s ease;
   box-shadow: 0 0 10px var(--accent-cyan);
 }
+
+/* ========================================
+   DUAL RESPONSE UI
+   ======================================== */
+
+.dual-mode-toggle {
+  padding: 8px 0;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-glow);
+}
+
+.toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 0.75rem;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.toggle-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-cyan);
+}
+
+.toggle-text {
+  transition: color 0.3s;
+}
+
+.toggle-label input:checked + .toggle-text {
+  color: var(--accent-cyan);
+}
+
+/* Chat Header */
+.chat-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+/* Source Badges */
+.source-badge {
+  font-size: 0.55rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  text-transform: uppercase;
+}
+
+.source-badge.student {
+  background: rgba(0, 242, 255, 0.2);
+  border: 1px solid var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+.source-badge.teacher {
+  background: rgba(255, 0, 255, 0.2);
+  border: 1px solid var(--accent-magenta);
+  color: var(--accent-magenta);
+}
+
+.source-badge.dual {
+  background: linear-gradient(90deg, rgba(0, 242, 255, 0.2), rgba(255, 0, 255, 0.2));
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+
+.conf-badge {
+  font-size: 0.55rem;
+  padding: 2px 5px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* Dual Response Container */
+.dual-response-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.response-panel {
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 0.85rem;
+}
+
+.student-panel {
+  border: 1px solid rgba(0, 242, 255, 0.3);
+}
+
+.teacher-panel {
+  border: 1px solid rgba(255, 0, 255, 0.3);
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.panel-label {
+  font-size: 0.65rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.student-panel .panel-label {
+  color: var(--accent-cyan);
+}
+
+.teacher-panel .panel-label {
+  color: var(--accent-magenta);
+}
+
+.source-indicator {
+  font-size: 0.55rem;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(255, 0, 255, 0.2);
+  color: var(--accent-magenta);
+}
+
+.panel-content {
+  color: var(--text-main);
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+/* Mini Confidence Bar */
+.confidence-bar-mini {
+  height: 4px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 2px;
+  margin-top: 10px;
+  overflow: hidden;
+}
+
+.conf-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-magenta));
+  transition: width 0.3s;
+}
+
+/* Confidence Meter */
+.confidence-meter {
+  padding: 15px;
+  border-top: 1px solid var(--border-glow);
+}
+
+.meter-label {
+  font-size: 0.7rem;
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 8px;
+}
+
+.meter-bar {
+  display: flex;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.meter-fill.student {
+  background: var(--accent-cyan);
+  box-shadow: 0 0 10px var(--accent-cyan);
+}
+
+.meter-fill.teacher {
+  background: var(--accent-magenta);
+  box-shadow: 0 0 10px var(--accent-magenta);
+}
+
+.meter-legend {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 0.6rem;
+  letter-spacing: 1px;
+}
+
+.legend-student {
+  color: var(--accent-cyan);
+}
+
+.legend-teacher {
+  color: var(--accent-magenta);
+}
+
+/* ========================================
+   LAB TAB
+   ======================================== */
+
+.cyber-grid-lab {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 15px;
+  height: 100%;
+}
+
+/* Test Results */
+.test-results {
+  max-height: 200px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  margin-top: 10px;
+  padding: 10px;
+  font-family: monospace;
+  font-size: 0.75rem;
+}
+
+.test-placeholder,
+.log-placeholder {
+  color: rgba(255, 255, 255, 0.4);
+  font-style: italic;
+}
+
+.test-running {
+  color: var(--accent-cyan);
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.test-output {
+  color: #6bff6b;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.test-error {
+  color: #ff6b6b;
+  white-space: pre-wrap;
+}
+
+/* Export Controls */
+.export-controls {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.cyber-button.secondary {
+  border-color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.cyber-button.secondary:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  box-shadow: none;
+}
+
+.export-status {
+  font-size: 0.8rem;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+  margin-bottom: 10px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* Training Log */
+#training-log-container {
+  max-height: 250px;
+  font-family: monospace;
+  font-size: 0.75rem;
+}
+
+.training-log-entry {
+  padding: 8px;
+  margin-bottom: 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border-left: 2px solid var(--accent-magenta);
+  border-radius: 0 4px 4px 0;
+}
+
+.training-log-entry .log-time {
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.training-log-entry .log-input {
+  color: var(--accent-cyan);
+  margin: 4px 0;
+}
+
+.training-log-entry .log-response {
+  color: var(--text-main);
+  font-size: 0.7rem;
+}
+
+.training-log-entry .log-confidence {
+  font-size: 0.6rem;
+  color: var(--accent-cyan);
+  margin-top: 4px;
+}
+
+/* Source-specific chat message styles */
+.chat-message.source-student {
+  border-left: 3px solid var(--accent-cyan);
+}
+
+.chat-message.source-teacher {
+  border-left: 3px solid var(--accent-magenta);
+}
+
+.chat-message.dual-response {
+  max-width: 95%;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}

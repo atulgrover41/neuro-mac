@@ -1,0 +1,39 @@
+# NEURO-MAC Configuration
+# All brain scaling parameters in one place - change without recompilation
+
+[brain]
+# Total neurons = num_experts * neurons_per_expert
+# Default: 1000 * 1000 = 1,000,000 neurons
+num_experts = 1000
+neurons_per_expert = 1000
+input_dim = 128
+output_dim = 32
+active_k = 2  # Top-K experts per forward pass
+
+[learning]
+tick_rate = 10           # Hz (Soldier pulse frequency)
+surprise_threshold = 0.1 # Threshold for storing memories
+auto_save_interval = 1000 # Ticks between auto-checkpoints
+
+[teacher]
+model = "phi3"           # Ollama model name
+api_url = "http://localhost:11434/api/generate"
+temperature = 0.7
+max_tokens = 150
+
+[paths]
+# Relative to ~/.neuro/ or absolute paths
+checkpoint_dir = "brain"
+memory_file = "memory.json"
+training_log = "training_log.json"
+
+[audio]
+enabled = false          # Enable audio FFT input
+sample_rate = 16000
+fft_size = 512
+feature_dim = 128        # Output dimension for audio features
+
+[motor]
+screen_width = 2560      # Default screen dimensions
+screen_height = 1600
+

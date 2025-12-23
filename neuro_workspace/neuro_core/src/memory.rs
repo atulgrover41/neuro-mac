@@ -26,6 +26,9 @@ pub struct MemoryRecord {
     pub surprise: f32,
     /// Active window context
     pub window_context: String,
+    /// Context string for dream replay
+    #[serde(default)]
+    pub context: String,
     /// Semantic tags (from CLIP or heuristics)
     pub tags: Vec<String>,
     /// What action was taken (if any)
@@ -44,6 +47,7 @@ impl MemoryRecord {
             embedding,
             surprise,
             window_context: window.to_string(),
+            context: window.to_string(), // Use window as default context
             tags: vec![],
             action_taken: None,
             user_command: None,
@@ -189,6 +193,23 @@ impl Hippocampus {
     
     pub fn is_empty(&self) -> bool {
         self.cache.is_empty()
+    }
+    
+    /// Get surprising memories for dream replay
+    /// Returns memories with surprise >= min_surprise, sorted by surprise descending
+    pub fn get_surprising_memories(&self, min_surprise: f32, max_count: usize) -> Vec<MemoryRecord> {
+        let mut surprising: Vec<_> = self.cache
+            .iter()
+            .filter(|m| m.surprise >= min_surprise)
+            .cloned()
+            .collect();
+        
+        // Sort by surprise descending (most surprising first)
+        surprising.sort_by(|a, b| {
+            b.surprise.partial_cmp(&a.surprise).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        
+        surprising.into_iter().take(max_count).collect()
     }
     
     // File-based fallback storage

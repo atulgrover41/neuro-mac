@@ -1,18 +1,22 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "neuro_dashboard",
+  "productName": "NEURO-MAC",
   "version": "0.1.0",
   "identifier": "com.neuromac.dashboard",
   "build": {
-    "frontendDist": "../src"
+    "frontendDist": "../frontend/dist",
+    "devUrl": "http://localhost:5173"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "neuro_dashboard",
-        "width": 800,
-        "height": 600
+        "title": "NEURO-MAC Dashboard",
+        "width": 1400,
+        "height": 900,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true
       }
     ],
     "security": {

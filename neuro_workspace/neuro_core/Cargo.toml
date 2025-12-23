@@ -19,6 +19,8 @@ futures = "0.3"
 chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
 ureq = { version = "2.9", features = ["json"] }
+toml = "0.8"
+dirs = "5.0"
 # Note: LanceDB removed due to C compilation issues on macOS sandbox
 # Using JSON-based memory store instead (see memory.rs)
 

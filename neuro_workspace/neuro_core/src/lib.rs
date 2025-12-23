@@ -7,6 +7,8 @@ pub mod memory;
 pub mod general;
 pub mod soldier;
 pub mod teacher;
+pub mod config;
+pub mod dream;
 
 // Re-export main types for convenience
 pub use reservoir::{Reservoir, ReservoirConfig};
@@ -18,6 +20,8 @@ pub use memory::{Hippocampus, MemoryRecord};
 pub use general::{General, GeneralContext, GeneralRequest, GeneralResponse};
 pub use soldier::{Soldier, SoldierConfig, SoldierTelemetry};
 pub use teacher::{Teacher, TeacherConfig, TeacherLog};
+pub use config::NeuroMacConfig;
+pub use dream::{DreamEngine, DreamConfig, DreamRecord};
 
 use std::sync::Arc;
 use std::path::PathBuf;

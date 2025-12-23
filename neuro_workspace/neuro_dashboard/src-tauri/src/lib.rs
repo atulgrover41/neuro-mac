@@ -14,9 +14,11 @@ use tauri::State;
 use neuro_core::{
     Soldier, SoldierConfig,
     PolicyManager, Policy, PolicyStep,
-    Teacher, TeacherConfig,
+    Teacher, TeacherConfig, TeacherLog,
+    NeuroMacConfig,
 };
 use neuro_sensors::vision::ScreenRetina;
+use neuro_sensors::proprioception::Proprioception;
 use neuro_motor::VirtualMotor;
 use neuro_voice::VocalSynth;
 use std::time::{Duration, Instant};
@@ -30,6 +32,20 @@ use candle_core::{Tensor, Device, DType};
 pub struct ChatMessage {
     pub role: String,      // "user" or "assistant"
     pub content: String,
+    pub timestamp: String,
+    #[serde(default)]
+    pub source: Option<String>,  // "student", "teacher", or "dual"
+    #[serde(default)]
+    pub student_confidence: Option<f32>,
+}
+
+/// Dual response showing both Student (Liquid Core) and Teacher (LLM) outputs
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct DualResponse {
+    pub student_response: String,
+    pub teacher_response: String,
+    pub student_confidence: f32,
+    pub used_teacher: bool,
     pub timestamp: String,
 }
 
@@ -70,6 +86,8 @@ impl Default for TelemetryData {
                 role: "assistant".to_string(),
                 content: "Hello! I'm NEURO-MAC. I learn from what I see and hear. Try: 'type hello', 'say hi', 'open Safari', 'status'".to_string(),
                 timestamp: "00:00:00".to_string(),
+                source: None,
+                student_confidence: None,
             }],
             checkpoints_saved: 0,
             persisted_experts: 0,
@@ -142,8 +160,50 @@ fn checkpoint(state: State<'_, AgentState>) -> String {
     format!("Checkpoint #{} saved", data.checkpoints_saved)
 }
 
+/// Get dual response: both Student (Liquid Core) and Teacher (LLM) responses
 #[tauri::command]
-fn send_message(state: State<'_, AgentState>, message: String) -> String {
+fn get_dual_response(state: State<'_, AgentState>, message: String) -> DualResponse {
+    println!("[NEURO] 💬 User message (dual mode): {}", message);
+    let timestamp = chrono::Local::now().format("%H:%M:%S").to_string();
+    
+    // Get Student response (pattern-based, from Liquid Core learning)
+    let (student_response, student_confidence) = {
+        let teacher = state.teacher.lock().unwrap();
+        // Use the student_inference method which simulates Liquid Core response
+        let response = teacher.get_student_response(&message);
+        let confidence = teacher.estimate_student_confidence(&message);
+        (response, confidence)
+    };
+    
+    // Get Teacher response (LLM-based)
+    let (teacher_response, used_teacher) = {
+        let mut teacher = state.teacher.lock().unwrap();
+        if teacher.is_available() {
+            match teacher.respond(&message, student_confidence) {
+                Ok(resp) => (resp, true),
+                Err(_) => (student_response.clone(), false),
+            }
+        } else {
+            (student_response.clone(), false)
+        }
+    };
+    
+    println!("[DUAL] Student (conf: {:.0}%): {}", student_confidence * 100.0, 
+        if student_response.len() > 50 { &student_response[..50] } else { &student_response });
+    println!("[DUAL] Teacher: {}", 
+        if teacher_response.len() > 50 { &teacher_response[..50] } else { &teacher_response });
+    
+    DualResponse {
+        student_response,
+        teacher_response,
+        student_confidence,
+        used_teacher,
+        timestamp,
+    }
+}
+
+#[tauri::command]
+fn send_message(state: State<'_, AgentState>, message: String) -> DualResponse {
     println!("[NEURO] 💬 User message: {}", message);
     
     // Store user message
@@ -154,31 +214,24 @@ fn send_message(state: State<'_, AgentState>, message: String) -> String {
             role: "user".to_string(),
             content: message.clone(),
             timestamp: timestamp.clone(),
+            source: None,
+            student_confidence: None,
         });
     }
     
-    // Ask the Teacher (LLM) for a response
-    // In the future, the Liquid Core will learn to respond without the Teacher
-    let response = {
-        let mut teacher = state.teacher.lock().unwrap();
-        let student_confidence = 0.0; // TODO: Get from Soldier's prediction confidence
-        
-        match teacher.respond(&message, student_confidence) {
-            Ok(resp) => {
-                println!("[TEACHER] 🧠 Response: {}", resp);
-                resp
-            }
-            Err(e) => {
-                println!("[TEACHER] ❌ Error: {:?}", e);
-                format!("I heard you, but I'm having trouble thinking right now. Error: {}", e)
-            }
-        }
+    // Get dual response
+    let dual = get_dual_response_internal(&state, &message);
+    
+    // Check for actions in both responses (prefer teacher if available)
+    let response_to_use = if dual.used_teacher { 
+        &dual.teacher_response 
+    } else { 
+        &dual.student_response 
     };
     
-    // Check for actions in the response
     let actions = {
         let teacher = state.teacher.lock().unwrap();
-        teacher.parse_actions(&response)
+        teacher.parse_actions(response_to_use)
     };
     
     // Queue any actions for the Soldier
@@ -186,34 +239,137 @@ fn send_message(state: State<'_, AgentState>, message: String) -> String {
         let mut commands = state.pending_commands.lock().unwrap();
         for action in &actions {
             commands.push(action.clone());
-            println!("[TEACHER] 📋 Action queued: {}", action);
+            println!("[NEURO] 📋 Action queued: {}", action);
         }
     }
     
-    // Store assistant response and update telemetry
+    // Store assistant response with dual info
     {
         let mut data = state.data.lock().unwrap();
         data.chat_history.push(ChatMessage {
             role: "assistant".to_string(),
-            content: response.clone(),
+            content: response_to_use.clone(),
             timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+            source: Some(if dual.used_teacher { "teacher".to_string() } else { "student".to_string() }),
+            student_confidence: Some(dual.student_confidence),
         });
         data.action_history.push(format!("💬 {}", 
             if message.len() > 20 { &message[..20] } else { &message }));
-        data.teacher_calls += 1;
+        if dual.used_teacher {
+            data.teacher_calls += 1;
+        }
         
         // Update teacher availability status
         let teacher = state.teacher.lock().unwrap();
         data.teacher_available = teacher.is_available();
     }
     
-    response
+    dual
+}
+
+/// Internal helper to get dual response without Tauri State wrapper
+fn get_dual_response_internal(state: &State<'_, AgentState>, message: &str) -> DualResponse {
+    let timestamp = chrono::Local::now().format("%H:%M:%S").to_string();
+    
+    // Get Student response
+    let (student_response, student_confidence) = {
+        let teacher = state.teacher.lock().unwrap();
+        let response = teacher.get_student_response(message);
+        let confidence = teacher.estimate_student_confidence(message);
+        (response, confidence)
+    };
+    
+    // Get Teacher response
+    let (teacher_response, used_teacher) = {
+        let mut teacher = state.teacher.lock().unwrap();
+        if teacher.is_available() {
+            match teacher.respond(message, student_confidence) {
+                Ok(resp) => (resp, true),
+                Err(_) => (student_response.clone(), false),
+            }
+        } else {
+            (student_response.clone(), false)
+        }
+    };
+    
+    DualResponse {
+        student_response,
+        teacher_response,
+        student_confidence,
+        used_teacher,
+        timestamp,
+    }
 }
 
 #[tauri::command]
 fn get_chat_history(state: State<'_, AgentState>) -> Vec<ChatMessage> {
     let data = state.data.lock().unwrap();
     data.chat_history.clone()
+}
+
+/// Run cargo tests for neuro_core and return output
+#[tauri::command]
+fn run_cargo_tests() -> String {
+    println!("[LAB] 🧪 Running cargo tests...");
+    
+    match std::process::Command::new("cargo")
+        .args(["test", "-p", "neuro_core", "--", "--nocapture"])
+        .current_dir(env!("CARGO_MANIFEST_DIR").to_string() + "/../..")
+        .output()
+    {
+        Ok(output) => {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            
+            if output.status.success() {
+                format!("✅ Tests passed!\n\n{}\n{}", stdout, stderr)
+            } else {
+                format!("❌ Tests failed!\n\n{}\n{}", stdout, stderr)
+            }
+        }
+        Err(e) => format!("Failed to run tests: {}", e)
+    }
+}
+
+/// Export brain state as portable bundle
+#[tauri::command]
+fn export_brain() -> String {
+    use std::fs;
+    
+    let neuro_dir = dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".neuro");
+    
+    let export_dir = neuro_dir.join("exports");
+    if let Err(e) = fs::create_dir_all(&export_dir) {
+        return format!("Failed to create export directory: {}", e);
+    }
+    
+    let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let export_name = format!("neuro_brain_{}.zip", timestamp);
+    let export_path = export_dir.join(&export_name);
+    
+    // For now, we'll create a simple manifest
+    // Full zip implementation would use the zip crate
+    let manifest = serde_json::json!({
+        "version": "1.0",
+        "timestamp": chrono::Local::now().to_rfc3339(),
+        "brain_path": neuro_dir.join("brain").to_string_lossy(),
+        "memory_path": neuro_dir.join("memory.json").to_string_lossy(),
+    });
+    
+    let manifest_path = export_dir.join(format!("manifest_{}.json", timestamp));
+    match fs::write(&manifest_path, serde_json::to_string_pretty(&manifest).unwrap()) {
+        Ok(_) => format!("Exported to: {}", manifest_path.display()),
+        Err(e) => format!("Export failed: {}", e)
+    }
+}
+
+/// Get training log from Teacher for distillation visibility
+#[tauri::command]
+fn get_training_log(state: State<'_, AgentState>) -> Vec<TeacherLog> {
+    let teacher = state.teacher.lock().unwrap();
+    teacher.get_training_log()
 }
 
 // ============================================================================
@@ -229,22 +385,22 @@ fn spawn_agent_loop(
         println!("[SOLDIER] 🧠 Thread Started - Initializing...");
         
         let device = Device::Cpu;
-        let neuro_dir = dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".neuro");
+        
+        // Load unified configuration from TOML
+        let neuro_config = NeuroMacConfig::load_default()
+            .unwrap_or_else(|e| {
+                println!("[SOLDIER] ⚠️ Config load failed: {:?}, using defaults", e);
+                NeuroMacConfig::default()
+            });
+        
+        println!("[SOLDIER] 📋 Config: {} experts x {} neurons = {}M total",
+            neuro_config.brain.num_experts,
+            neuro_config.brain.neurons_per_expert,
+            (neuro_config.brain.num_experts * neuro_config.brain.neurons_per_expert) / 1_000_000
+        );
         
         // ---- SOLDIER INITIALIZATION ----
-        let config = SoldierConfig {
-            checkpoint_path: neuro_dir.join("brain"),
-            memory_path: neuro_dir.join("memory.json"),
-            reservoir_size: 1000,      // 1,000 neurons per expert
-            num_experts: 1000,         // 1,000 experts = 1M total neurons
-            input_dim: 128,            
-            output_dim: 32,
-            tick_rate: 10,             
-            auto_save_interval: 1000,  
-            surprise_threshold: 0.1,
-        };
+        let config = neuro_config.to_soldier_config();
         
         let mut soldier = match Soldier::new(config.clone(), &device, policy_manager.clone()) {
             Ok(s) => {
@@ -283,6 +439,10 @@ fn spawn_agent_loop(
             }
         };
         
+        // ---- PROPRIOCEPTION (Motor State Sensing) ----
+        let mut proprioception = Proprioception::new();
+        println!("[SOLDIER] ✅ Proprioception online");
+        
         // ---- MOTOR ----
         let mut motor = VirtualMotor::new();
         
@@ -305,8 +465,13 @@ fn spawn_agent_loop(
             if is_running {
                 
                 // ============================================================
-                // 1. SENSE: Capture visual input
+                // 1. SENSE: Capture multimodal input (Vision + Proprioception)
                 // ============================================================
+                
+                // Sample motor state (mouse position, delta, keys, window)
+                let motor_state = proprioception.sample();
+                let motor_features = motor_state.to_features(); // 32-dim vector
+                
                 let (frame_base64, semantic_input) = if let Some(ref retina) = retina {
                     match retina.capture() {
                         Ok(img) => {
@@ -328,10 +493,22 @@ fn spawn_agent_loop(
                                 .flat_map(|p| p.0.iter().map(|&v| v as f32 / 255.0))
                                 .collect();
                             
-                            // Pad/truncate to input_dim
+                            // Combine visual features with motor features
+                            // First 96 dims: visual (16x16 downsampled = 768 -> take first 96)
+                            // Last 32 dims: motor proprioception
                             let mut input_vec = vec![0.0f32; config.input_dim];
-                            for (i, &v) in pixels.iter().take(config.input_dim).enumerate() {
+                            let visual_dims = config.input_dim.saturating_sub(32);
+                            
+                            // Visual features
+                            for (i, &v) in pixels.iter().take(visual_dims).enumerate() {
                                 input_vec[i] = v;
+                            }
+                            
+                            // Motor features (appended at the end)
+                            for (i, &v) in motor_features.iter().enumerate() {
+                                if visual_dims + i < config.input_dim {
+                                    input_vec[visual_dims + i] = v;
+                                }
                             }
                             
                             let input = Tensor::from_vec(input_vec, (config.input_dim, 1), &device)
@@ -340,12 +517,29 @@ fn spawn_agent_loop(
                             (b64, input)
                         }
                         Err(_) => {
-                            (None, Tensor::randn(0.0f32, 0.01, (config.input_dim, 1), &device).unwrap())
+                            // Vision failed - use motor features only
+                            let mut input_vec = vec![0.0f32; config.input_dim];
+                            for (i, &v) in motor_features.iter().enumerate() {
+                                if i < config.input_dim {
+                                    input_vec[i] = v;
+                                }
+                            }
+                            let input = Tensor::from_vec(input_vec, (config.input_dim, 1), &device)
+                                .unwrap_or_else(|_| Tensor::zeros(&[config.input_dim, 1], DType::F32, &device).unwrap());
+                            (None, input)
                         }
                     }
                 } else {
-                    // No vision - use random input for demo
-                    (None, Tensor::randn(0.0f32, 0.01, (config.input_dim, 1), &device).unwrap())
+                    // No vision - use motor features only
+                    let mut input_vec = vec![0.0f32; config.input_dim];
+                    for (i, &v) in motor_features.iter().enumerate() {
+                        if i < config.input_dim {
+                            input_vec[i] = v;
+                        }
+                    }
+                    let input = Tensor::from_vec(input_vec, (config.input_dim, 1), &device)
+                        .unwrap_or_else(|_| Tensor::zeros(&[config.input_dim, 1], DType::F32, &device).unwrap());
+                    (None, input)
                 };
                 
                 // ============================================================
@@ -381,6 +575,8 @@ fn spawn_agent_loop(
                                 role: "assistant".to_string(),
                                 content: format!("Agent: {}", policy.name),
                                 timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                                source: Some("system".to_string()),
+                                student_confidence: None,
                             });
                         }
                         
@@ -621,8 +817,9 @@ pub fn run() {
     let policy_manager = Arc::new(PolicyManager::new());
     let pending_commands = Arc::new(Mutex::new(Vec::new()));
     
-    // Initialize the Teacher (LLM)
-    let mut teacher = Teacher::new(TeacherConfig::default());
+    // Load config and initialize the Teacher (LLM)
+    let neuro_config = NeuroMacConfig::load_default().unwrap_or_default();
+    let mut teacher = Teacher::new(neuro_config.to_teacher_config());
     let teacher_available = teacher.check_availability();
     
     // Update telemetry with teacher status
@@ -634,12 +831,16 @@ pub fn run() {
                 role: "assistant".to_string(),
                 content: "🧠 Teacher (Ollama) is online! I can now understand and respond intelligently.".to_string(),
                 timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                source: Some("system".to_string()),
+                student_confidence: None,
             });
         } else {
             data.chat_history.push(ChatMessage {
                 role: "assistant".to_string(),
                 content: "⚠️ Teacher offline. For smart responses: `brew install ollama && ollama pull phi3 && ollama serve`".to_string(),
                 timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
+                source: Some("system".to_string()),
+                student_confidence: None,
             });
         }
     }
@@ -663,7 +864,11 @@ pub fn run() {
             launch_demo,
             checkpoint,
             send_message,
-            get_chat_history
+            get_chat_history,
+            get_dual_response,
+            run_cargo_tests,
+            export_brain,
+            get_training_log
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

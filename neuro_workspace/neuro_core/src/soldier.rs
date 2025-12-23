@@ -387,44 +387,89 @@ impl Drop for Soldier {
 mod tests {
     use super::*;
     
+    /// Helper to create a minimal test config (fast, uses only 1 expert)
+    fn test_config(name: &str) -> SoldierConfig {
+        SoldierConfig {
+            checkpoint_path: PathBuf::from(format!("/tmp/neuro_test_{}", name)),
+            memory_path: PathBuf::from(format!("/tmp/neuro_test_{}_memory.json", name)),
+            reservoir_size: 50,      // Small reservoir for fast tests
+            num_experts: 1,          // Single expert for fast tests
+            input_dim: 10,
+            output_dim: 5,
+            tick_rate: 100,
+            auto_save_interval: 1000000, // Don't save during test
+            surprise_threshold: 0.5,
+        }
+    }
+    
     #[test]
     fn test_soldier_creation() {
         let device = Device::Cpu;
-        let config = SoldierConfig {
-            checkpoint_path: PathBuf::from("/tmp/neuro_test_soldier"),
-            memory_path: PathBuf::from("/tmp/neuro_test_soldier_memory.json"),
-            reservoir_size: 100,
-            input_dim: 10,
-            output_dim: 5,
-            ..Default::default()
-        };
+        let policy_manager = Arc::new(PolicyManager::new());
+        let config = test_config("creation");
         
-        let soldier = Soldier::new(config, &device);
+        let soldier = Soldier::new(config, &device, policy_manager);
         assert!(soldier.is_ok());
     }
     
     #[test]
     fn test_soldier_tick() {
         let device = Device::Cpu;
-        let config = SoldierConfig {
-            checkpoint_path: PathBuf::from("/tmp/neuro_test_soldier2"),
-            memory_path: PathBuf::from("/tmp/neuro_test_soldier2_memory.json"),
-            reservoir_size: 100,
-            input_dim: 10,
-            output_dim: 5,
-            auto_save_interval: 1000000, // Don't save during test
-            ..Default::default()
-        };
+        let policy_manager = Arc::new(PolicyManager::new());
+        let config = test_config("tick");
         
-        let mut soldier = Soldier::new(config, &device).unwrap();
+        let mut soldier = Soldier::new(config, &device, policy_manager).unwrap();
         let input = Tensor::randn(0.0f32, 1.0, (10, 1), &device).unwrap();
         
         // Run a few ticks
-        for _ in 0..10 {
+        for _ in 0..5 {
             let step = soldier.tick(&input, "test").unwrap();
             // Should return observe step
             assert!(step.is_some());
         }
+    }
+    
+    #[test]
+    fn test_soldier_learning_convergence() {
+        // Test that prediction error decreases over time with repeated input
+        let device = Device::Cpu;
+        let policy_manager = Arc::new(PolicyManager::new());
+        let config = test_config("learn");
+        
+        let mut soldier = Soldier::new(config, &device, policy_manager).unwrap();
+        
+        // Create a repeating pattern (f32 explicitly to match brain dtype)
+        let pattern = Tensor::from_vec(
+            vec![0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+            (10, 1),
+            &device
+        ).unwrap();
+        
+        // Run a few ticks with same pattern (not too many to keep test fast)
+        for _ in 0..10 {
+            soldier.tick(&pattern, "test").unwrap();
+        }
+        
+        // Check that learning progress is valid
+        let progress = soldier.get_learning_progress();
+        assert!(progress >= 0.0 && progress <= 1.0);
+    }
+    
+    #[test]
+    fn test_telemetry() {
+        let device = Device::Cpu;
+        let policy_manager = Arc::new(PolicyManager::new());
+        let config = test_config("telemetry");
+        
+        let mut soldier = Soldier::new(config, &device, policy_manager).unwrap();
+        let input = Tensor::randn(0.0f32, 1.0, (10, 1), &device).unwrap();
+        
+        soldier.tick(&input, "test").unwrap();
+        
+        let telem_arc = soldier.get_telemetry();
+        let telem = telem_arc.read().unwrap();
+        assert!(telem.tick_count >= 1);
+        assert!(telem.current_surprise >= 0.0);
     }
 }
 

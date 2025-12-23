@@ -108,12 +108,13 @@ impl Reservoir {
         let update = pre_activation.tanh()?;
         
         // Leaky Integration: Implementing time dynamics (Low-pass filter)
-        let alpha = self.leak_rate;
+        let alpha = self.leak_rate as f64;
         
         // x_new = (1 - alpha) * state + alpha * update
         // We use typical linear interpolation
-        let retained = (self.state.clone() * (1.0 - alpha))?;
-        let injected = (update * alpha)?;
+        // Note: Candle Tensor * scalar ops work with f64, need to_dtype to keep F32
+        let retained = self.state.affine(1.0 - alpha, 0.0)?;
+        let injected = update.affine(alpha, 0.0)?;
         
         let next_state = (retained + injected)?;
         

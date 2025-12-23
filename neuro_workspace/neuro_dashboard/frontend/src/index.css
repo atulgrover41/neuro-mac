@@ -1,0 +1,75 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Orbitron:wght@400;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-neuro-dark text-neuro-text font-mono overflow-hidden h-screen;
+  }
+}
+
+@layer components {
+  .cyber-panel {
+    @apply bg-neuro-panel backdrop-blur-md border border-neuro-border rounded-lg flex flex-col overflow-hidden;
+  }
+
+  .cyber-button {
+    @apply border border-neuro-cyan text-neuro-cyan px-4 py-2 font-bold rounded transition-all duration-300;
+    @apply hover:bg-neuro-cyan hover:text-black hover:shadow-[0_0_15px_theme(colors.neuro-cyan)];
+  }
+
+  .cyber-button.running {
+    @apply border-neuro-magenta text-neuro-magenta;
+    @apply hover:bg-neuro-magenta hover:shadow-[0_0_15px_theme(colors.neuro-magenta)];
+  }
+
+  .cyber-input {
+    @apply bg-white/5 border border-neuro-border rounded px-4 py-3 text-neuro-text outline-none;
+    @apply focus:border-neuro-cyan transition-colors duration-300;
+  }
+
+  .source-badge {
+    @apply text-[10px] font-bold tracking-wider px-2 py-0.5 rounded uppercase;
+  }
+
+  .source-badge.student {
+    @apply bg-neuro-cyan/20 border border-neuro-cyan text-neuro-cyan;
+  }
+
+  .source-badge.teacher {
+    @apply bg-neuro-magenta/20 border border-neuro-magenta text-neuro-magenta;
+  }
+
+  .source-badge.dual {
+    @apply bg-gradient-to-r from-neuro-cyan/20 to-neuro-magenta/20 border border-white/30 text-white;
+  }
+
+  .expert-dot {
+    @apply aspect-square bg-white/10 rounded-sm transition-all duration-200;
+  }
+
+  .expert-dot.active {
+    @apply bg-neuro-magenta shadow-[0_0_8px_theme(colors.neuro-magenta)] scale-125;
+  }
+
+  .glitch-text {
+    @apply font-display font-bold text-neuro-cyan;
+    text-shadow: 0 0 10px theme('colors.neuro-cyan');
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
